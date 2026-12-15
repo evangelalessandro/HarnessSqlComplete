@@ -1,3 +1,4 @@
+import { formatDurata } from '../helpers'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUp, ChevronLeft, ChevronRight, Code2, Rows3, Square, Table2 } from 'lucide-react'
 import type { CellValue, DatabaseSummary, QueryMessage, QueryResult } from '../types'
@@ -156,7 +157,7 @@ export default function ResultsPanel({
           >
             <Code2 className="h-3.5 w-3.5" /> {genMode ? 'Generatore attivo' : 'Genera SQL'}
           </Button>
-          <Badge tone="zinc">{(result.elapsedMs / 1000).toFixed(2)} s</Badge>
+          <Badge tone="zinc" data-durata-results="">{formatDurata(result.elapsedMs)}</Badge>
           {activeSet.affectedRows > 0 && <Badge tone="amber">{activeSet.affectedRows} righe modificate</Badge>}
           {activeSet.truncated && (
             <Badge tone="rose">Risultati troncati a {totalRows.toLocaleString('it-IT')} righe</Badge>

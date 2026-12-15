@@ -4010,3 +4010,13 @@ export function buildSelfJoinSuggestions(stmtText: string, summary: DatabaseSumm
   }
   return out
 }
+
+/**
+ * Durata di esecuzione leggibile: sotto il secondo si mostra in MILLISECONDI ("12 ms"), altrimenti in
+ * secondi con due decimali ("1,23 s"). Prima si vedevano solo "0,00 s" per le query veloci.
+ */
+export function formatDurata(ms: number | null | undefined): string {
+  const v = typeof ms === 'number' && Number.isFinite(ms) ? Math.max(0, ms) : 0
+  if (v < 1000) return `${Math.round(v)} ms`
+  return `${(v / 1000).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} s`
+}

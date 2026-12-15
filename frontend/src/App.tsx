@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, AppWindow, BookOpen, CornerDownRight, Database as DbIcon, FilePlus2, PanelLeft, PanelLeftOpen, Pin, Plus, RotateCcw, RefreshCw, Search, StickyNote, Table2, TerminalSquare, Unplug, X } from 'lucide-react'
+import { AlertTriangle, AppWindow, BookOpen, Clock, CornerDownRight, Database as DbIcon, FilePlus2, PanelLeft, PanelLeftOpen, Pin, Plus, RotateCcw, RefreshCw, Search, StickyNote, Table2, TerminalSquare, Unplug, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import monaco from './monacoSetup'
 import { api } from './api'
-import { dbTabColor, detectPrintMagic, nextDragonLevel, normalizeTabIcon, scriptCreateTable, TAB_ICON_PRESETS, toCreateOrAlterStatement } from './helpers'
+import { dbTabColor, detectPrintMagic, formatDurata, nextDragonLevel, normalizeTabIcon, scriptCreateTable, TAB_ICON_PRESETS, toCreateOrAlterStatement } from './helpers'
 import { openSqlFiles, saveSqlFile } from './fileSave'
 import { loadDbColors, saveDbColors } from './dbColors'
 import { loadSettings, saveSettings } from './settings'
@@ -1262,6 +1262,17 @@ export default function App() {
       const tabId = activeEditorTab
       if (!tabId) return
       setTabSql(prev => ({ ...prev, [tabId]: sql }))
+      /**
+       * PRIMA di eseguire si svuota il pannello dei risultati (richiesta utente: "quando eseguo una query,
+       * prima di eseguirla pulisci il pannello dei result") e si mostra lo stato "Esecuzione in corso…":
+       * così non restano a video i risultati della query precedente.
+       */
+      setTabResults(prev => {
+        if (!(tabId in prev)) return prev
+        const next = { ...prev }
+        delete next[tabId]
+        return next
+      })
       setTabExecuting(prev => ({ ...prev, [tabId]: true }))
       setBanner(null)
       try {
@@ -2526,6 +2537,16 @@ export default function App() {
                   count={activeResult?.messages.length}
                   error={hasErrorMessage(activeResult?.errors)}
                 />
+                {activeResult && !activeExecuting && (
+                  <span
+                    className="ml-auto flex items-center gap-1 text-[11px] text-zinc-500"
+                    title="Tempo impiegato da SQL Server per eseguire la query"
+                    data-durata-query=""
+                  >
+                    <Clock className="h-3 w-3" />
+                    Eseguita in <span className="tabular-nums text-zinc-300">{formatDurata(activeResult.elapsedMs)}</span>
+                  </span>
+                )}
               </div>
               <div className="min-h-0 flex-1">
                 {activeResultTab === 'results' ? (
@@ -2543,6 +2564,7 @@ export default function App() {
                 ) : (
                   <PrintPanel
                     result={activeResult}
+                    executing={activeExecuting}
                     summary={summary}
                     onOpenObject={openObjectFromError}
                     onJumpToLine={revealErrorLine}

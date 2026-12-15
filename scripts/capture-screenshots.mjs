@@ -72,6 +72,7 @@ const VERIFY_DB_TAB = process.argv.includes('--verify-db-tab')
 const VERIFY_AW = process.argv.includes('--verify-aw')
 const VERIFY_ETICHETTA_IA = process.argv.includes('--verify-etichetta-ia')
 const VERIFY_NUOVA_TAB_RISULTATI = process.argv.includes('--verify-nuova-tab-risultati')
+const VERIFY_VERIFY_DURATA_E_PULIZIA = process.argv.includes('--verify-durata-e-pulizia')
 const VERIFY_VERIFY_PANNELLO_OGGETTI = process.argv.includes('--verify-pannello-oggetti')
 const VERIFY_VERIFY_SWITCHER_TAB = process.argv.includes('--verify-switcher-tab')
 const VERIFY_VERIFY_HIGHLIGHT_COPPIA = process.argv.includes('--verify-highlight-coppia')
@@ -9786,6 +9787,11 @@ async function main() {
       return
     }
 
+    if (VERIFY_VERIFY_DURATA_E_PULIZIA) {
+      await verifyDurataEPulizia(page)
+      return
+    }
+
     if (VERIFY_NUOVA_TAB_RISULTATI) {
       await verifyNuovaTabRisultati(page)
       return
@@ -14259,6 +14265,102 @@ async function verifyPannelloOggetti(page) {
   }
 
   await page.screenshot('pannello-oggetti')
+  const falliti = esiti.filter(e => !e).length
+  console.log(`\nesito: ${esiti.length - falliti}/${esiti.length} controlli superati`)
+  if (falliti > 0) throw new Error(`${falliti} controlli falliti`)
+}
+
+
+/**
+ * VERIFICA (--verify-durata-e-pulizia):
+ *  1) eseguendo una query il pannello dei risultati viene PULITO subito (si vede "Esecuzione in corso…",
+ *     niente righe della query precedente);
+ *  2) alla fine la durata è riportata ("Eseguita in N ms / N,NN s").
+ *
+ * Richiesta utente: "quando eseguo una query, prima di eseguirla pulisci il pannello dei result e riporta
+ * anche quanto tempo ci è voluto per eseguire la query".
+ */
+async function verifyDurataEPulizia(page) {
+  await page.waitFor(`document.querySelector('input')`, 10000)
+  await page.waitFor(
+    `[...document.querySelectorAll('[title="Clicca per connetterti con questa login"]')]
+       .some(e => (e.textContent || '').includes(${JSON.stringify(LOGIN_NAME)}))`,
+    20000,
+    'login salvata',
+  )
+  await page.clickWhere(
+    `[...document.querySelectorAll('[title="Clicca per connetterti con questa login"]')]
+       .find(e => (e.textContent || '').includes(${JSON.stringify(LOGIN_NAME)}))`,
+  )
+  await page.waitFor(`document.querySelector('.monaco-editor')`, 30000, 'editor pronto')
+  await page.waitFor(`document.body.textContent.includes('Schema:')`, 60000, 'schema caricato')
+  await sleep(2500)
+
+  if (SHOT_DB) {
+    await page.eval(`(() => {
+      const sel = document.querySelector('select');
+      if (!sel) return false;
+      const opt = [...sel.options].find(o => (o.textContent || '').trim() === ${JSON.stringify(SHOT_DB)});
+      if (!opt) return false;
+      sel.value = opt.value;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`)
+    await sleep(4000)
+  }
+
+  const esiti = []
+  const check = (nome, ok, extra = '') => {
+    esiti.push(ok)
+    console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${nome}${extra ? `  (${extra})` : ''}`)
+  }
+  const testo = async () => await page.eval(`document.body.textContent || ''`)
+  const scrivi = async (sql) => {
+    await page.eval(`(async () => {
+      const m = (await import('/src/monacoSetup.ts')).default;
+      const eds = m.editor.getEditors();
+      const area = e => { const d = e.getDomNode().getBoundingClientRect(); return d.width * d.height };
+      const ed = [...eds].sort((a, b) => area(b) - area(a))[0];
+      ed.focus();
+      ed.setValue(${JSON.stringify('@@SQL@@')});
+      const model = ed.getModel();
+      ed.setPosition({ lineNumber: model.getLineCount(), column: model.getLineMaxColumn(model.getLineCount()) });
+      ed.focus();
+    })()`.replace('"@@SQL@@"', JSON.stringify(sql)))
+    await sleep(700)
+  }
+
+  // 1) prima query: top 5 di una tabella del database
+  await scrivi('select top 5 * from DAT_ORDINI')
+  await page.press('F5', { code: 'F5', vk: 116 })
+  await page.waitFor(`document.body.textContent.includes('Eseguita in')`, 30000, 'durata in alto')
+  await sleep(1200)
+  const t1 = await testo()
+  check('la durata è riportata dopo l esecuzione', /Eseguita in\s+\d+/.test(t1), (t1.match(/Eseguita in[^\n]{0,30}/) ?? [''])[0])
+  check('c è una badged durata in millisecondi o secondi', /\d+\s*ms\b|\d+,\d+\s*s\b/.test(t1))
+
+  // 2) query lenta: DURANTE l esecuzione il pannello è pulito (spinner, niente righe vecchie)
+  await scrivi(`waitfor delay '00:00:03'; select top 5 * from DAT_ORDINI`)
+  await page.press('F5', { code: 'F5', vk: 116 })
+  await sleep(900)
+  const durante = await testo()
+  const spinner = /Esecuzione query in corso/.test(durante)
+  console.log(`  durante l esecuzione: spinner=${spinner}`)
+  check('durante l esecuzione il pannello mostra "Esecuzione in corso…"', spinner)
+  // nessuna riga di risultati della query precedente visibile nel pannello risultati
+  const righeVisibili = await page.eval(`(() => {
+    const p = document.querySelector('[data-risultati="pannello"]');
+    return p ? (p.textContent || '').includes('ORD_ORDINE') : false;
+  })()`)
+  check('niente righe/colonne della query precedente nel pannello', righeVisibili === false)
+
+  // 3) a fine esecuzione i risultati arrivano e la durata si aggiorna
+  await page.waitFor(`document.body.textContent.includes('Eseguita in')`, 30000, 'durata dopo la query lenta')
+  await sleep(1500)
+  const t2 = await testo()
+  check('dopo la query lenta la durata è di nuovo presente', /Eseguita in\s+\d+/.test(t2))
+
+  await page.screenshot('durata-e-pulizia')
   const falliti = esiti.filter(e => !e).length
   console.log(`\nesito: ${esiti.length - falliti}/${esiti.length} controlli superati`)
   if (falliti > 0) throw new Error(`${falliti} controlli falliti`)

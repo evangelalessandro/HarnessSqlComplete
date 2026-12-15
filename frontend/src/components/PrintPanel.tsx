@@ -10,11 +10,14 @@ import {
   messageHeader,
 } from '../sqlMessages'
 import type { ErrorObjectRef } from '../sqlMessages'
+import { formatDurata } from '../helpers'
 import { Badge } from './ui'
 import QueryErrorBanner from './QueryErrorBanner'
 
 interface Props {
   result: QueryResult | null
+  /** Query in esecuzione: il pannello mostra "Esecuzione in corso…" invece dei messaggi vecchi. */
+  executing?: boolean
   /** Schema caricato: serve a riconoscere gli oggetti citati negli errori. */
   summary?: DatabaseSummary | null
   /** Apre un oggetto citato nell'errore in una nuova tab (Modifica / CREATE). */
@@ -23,7 +26,15 @@ interface Props {
   onJumpToLine?: (m: QueryMessage) => void
 }
 
-export default function PrintPanel({ result, summary, onOpenObject, onJumpToLine }: Props) {
+export default function PrintPanel({ result, executing, summary, onOpenObject, onJumpToLine }: Props) {
+  if (executing) {
+    return (
+      <div className="flex h-full items-center justify-center gap-2 text-sm text-zinc-400">
+        <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-zinc-600 border-t-sky-400" />
+        Esecuzione query in corso…
+      </div>
+    )
+  }
   if (!result) {
     return (
       <div className="flex h-full items-center justify-center text-sm text-zinc-600">
@@ -58,7 +69,7 @@ export default function PrintPanel({ result, summary, onOpenObject, onJumpToLine
           {result.totalAffectedRows > 0 && (
             <Badge tone="amber">{result.totalAffectedRows.toLocaleString('it-IT')} righe modificate</Badge>
           )}
-          <Badge tone="zinc">{(result.elapsedMs / 1000).toFixed(2)} s</Badge>
+          <Badge tone="zinc" data-durata-print="">{formatDurata(result.elapsedMs)}</Badge>
         </span>
       </div>
       <div className="min-h-0 flex-1 overflow-auto bg-zinc-950 p-3 font-mono text-[13px]">
