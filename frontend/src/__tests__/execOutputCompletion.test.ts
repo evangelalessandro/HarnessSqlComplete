@@ -81,6 +81,25 @@ describe('EXEC con nome completo della procedura', () => {
     expect(String(proc!.insertText)).toMatch(/@SU\s*=\s*@SU\s+OUTPUT/)
   })
 
+  it('dentro un BEGIN indentato: lo snippet ha le righe senza rientro manuale (lo aggiunge Monaco)', () => {
+    // Monaco indenta le righe successive di uno snippet con adjustIndentation: aggiungendo qui il
+    // rientro verrebbe raddoppiato (verificato nel browser: 8 spazi invece di 4). Quindi l'insertText
+    // ha "DECLARE …\nEXEC …" e il rientro lo gestisce il snippet; l'edit del DECLARE (additionalTextEdit,
+    // non snippet) tiene invece il rientro esplicito (test successivo).
+    const voci = suggest('IF @x = 1\nBEGIN\n    SELECT 1;\n    ws_TEST_Kitting_UDS')
+    const proc = voci.find(v => etichetta(v) === 'dbo.ws_TEST_Kitting_UDS')
+    expect(proc).toBeDefined()
+    const insert = String(proc!.insertText)
+    expect(insert.startsWith('DECLARE @SU decimal(15, 0);\nEXEC ws_TEST_Kitting_UDS')).toBe(true)
+    expect(proc!.insertTextRules).toBe(4) // InsertAsSnippet: Monaco applica l'indentazione
+  })
+
+  it('dopo EXEC dbo. dentro un BEGIN: il DECLARE aggiunto ha il rientro della riga', () => {
+    const voci = suggest('IF @x = 1\nBEGIN\n    EXEC dbo.ws_TEST_Kitting_UDS')
+    const proc = voci.find(v => etichetta(v) === 'dbo.ws_TEST_Kitting_UDS')
+    expect(proc).toBeDefined()
+    expect(proc!.additionalTextEdits?.[0]?.text).toBe('    DECLARE @SU decimal(15, 0);\n')
+  })
   it('dopo "EXEC proc " (spazio, parola vuota) propone i parametri: @SU = @SU OUTPUT con DECLARE', () => {
     const voci = suggest('EXEC ws_TEST_Kitting_UDS ')
     const su = voci.find(v => etichetta(v) === '@SU')

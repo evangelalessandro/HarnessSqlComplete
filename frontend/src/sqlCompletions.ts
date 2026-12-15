@@ -1727,8 +1727,12 @@ export function provideSqlCompletions({
                   detail: 'stored procedure (chiamata con EXEC)',
                   sortText: sortTextForScore(objectMatchScore(word.word, p.name)),
                   kind: monaco.languages.CompletionItemKind.Function,
-                  // a INIZIO STATEMENT un nome di procedura da solo non è T-SQL valido: serve EXEC.
-                  // Con parametri OUTPUT si antepongono le dichiarazioni: "DECLARE @p int; EXEC proc @p = @p OUTPUT".
+                  /**
+                   * a INIZIO STATEMENT un nome di procedura da solo non è T-SQL valido: serve EXEC.
+                   * Con parametri OUTPUT si antepongono le dichiarazioni: "DECLARE @p int; EXEC proc @p = @p OUTPUT".
+                   * L'indentazione delle righe successive la aggiunge Monaco (snippet con adjustIndentation):
+                   * mettendola anche qui verrebbe raddoppiata (verificato nel browser: 8 spazi invece di 4).
+                   */
                   insertText:
                     (declProc && inizioStmt ? declProc + '\n' : '') +
                     (inizioStmt ? 'EXEC ' : '') +

@@ -14859,6 +14859,14 @@ async function verifyExecOutputIntellisense(page) {
  * Segnalazione utente: "if I try ws_CUSTOM_Handheld_KittingPicking_UDS arrive exec … @SU OUTPUT but the
  * parameter @su is not declared".
  */
+/**
+ * VERIFICA (--verify-uds-exec): scegliendo dall'intellisense la procedura ws_CUSTOM_…_UDS (parametri
+ * @USER nvarchar(50), @ORDER nvarchar(50), @SU decimal(15, 0) OUTPUT) il testo inserito deve contenere
+ * il DECLARE di @SU.
+ *
+ * Segnalazione utente: "if I try ws_CUSTOM_Handheld_KittingPicking_UDS arrive exec … @SU OUTPUT but the
+ * parameter @su is not declared".
+ */
 async function verifyUdsExec(page) {
   await page.waitFor(`document.querySelector('input')`, 10000)
   await page.waitFor(
@@ -14934,6 +14942,15 @@ async function verifyUdsExec(page) {
   await prova('EXEC ', 'dopo EXEC')
   await prova('EXEC dbo.', 'dopo EXEC dbo.')
   await prova('', 'a inizio statement')
+  await prova('IF @x = 1\nBEGIN\n    SELECT 1;\n    ', 'dentro un BEGIN indentato')
+  // verifica il RIENTRO del testo inserito dentro il blocco
+  const testoIndentato = await editor(`return ed.getValue()`)
+  const righeInd = testoIndentato.split('\n')
+  const idxDecl = righeInd.findIndex(r => /DECLARE @SU/i.test(r))
+  const idxExec = righeInd.findIndex(r => /EXEC .*ws_CUSTOM_Handheld_KittingPicking_UDS/i.test(r))
+  console.log('  righe inserite: ' + JSON.stringify(righeInd.slice(Math.max(0, idxDecl - 1), idxExec + 1)))
+  check('dentro BEGIN: DECLARE rientrato di 4 spazi', idxDecl >= 0 && righeInd[idxDecl].startsWith('    DECLARE'), righeInd[idxDecl] || '')
+  check('dentro BEGIN: EXEC rientrato di 4 spazi', idxExec >= 0 && righeInd[idxExec].startsWith('    EXEC'), righeInd[idxExec] || '')
 
   await page.screenshot('uds-exec')
   const falliti = esiti.filter(e => !e).length
