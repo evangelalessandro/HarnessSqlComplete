@@ -1360,19 +1360,15 @@ export function scriptMergeTable(table: TableInfo): string {
  */
 export function scriptExecProcedure(proc: ProcedureInfo): string {
   const params = proc.parameters ?? []
-  const dichiarazioni: string[] = []
   const args = params
     .map(p => {
-      if (p.mode === 'OUTPUT') {
-        const tipo = (p.dataType || 'sql_variant').trim()
-        dichiarazioni.push(`DECLARE @${p.name} ${tipo};`)
-        return `@${p.name} = @${p.name} OUTPUT`
-      }
+      if (p.mode === 'OUTPUT') return `@${p.name} = @${p.name} OUTPUT`
       const def = p.defaultValue
       return `@${p.name} = ${def !== undefined && def !== null && def !== '' ? def : ''}`
     })
     .join(', ')
-  const testa = dichiarazioni.length > 0 ? dichiarazioni.join('\n') + '\n' : ''
+  const decl = outputParamDeclarations(params)
+  const testa = decl ? decl + '\n' : ''
   return `${testa}EXEC ${qualified(proc.schema, proc.name)} ${args};\n`
 }
 
@@ -3479,11 +3475,22 @@ export function filterUnusedParams(parameters: ProcParamInfo[], afterProc: strin
   return parameters.filter(p => !used.has(p.name.toLowerCase()))
 }
 
-/** Snippet "tutti i parametri": IN → @p1=${1:default} (tab-stop con default se noto), OUTPUT → @nome OUTPUT. */
+/**
+ * Dichiarazioni DECLARE delle variabili per i parametri OUTPUT: una per riga, con il tipo completo
+ * ("DECLARE @connString nvarchar(max);"). Da premettere allo script EXEC (intellisense e menu).
+ */
+export function outputParamDeclarations(parameters: ProcParamInfo[]): string {
+  return parameters
+    .filter(p => p.mode === 'OUTPUT')
+    .map(p => `DECLARE @${p.name} ${(p.dataType || 'sql_variant').trim()};`)
+    .join('\n')
+}
+
+/** Snippet "tutti i parametri": IN → @p1=${1:default} (tab-stop con default se noto), OUTPUT → @nome = @nome OUTPUT. */
 export function buildExecParamSnippet(parameters: ProcParamInfo[]): string {
   return parameters
     .map((par, i) => {
-      if (par.mode === 'OUTPUT') return `@${par.name} OUTPUT`
+      if (par.mode === 'OUTPUT') return `@${par.name} = @${par.name} OUTPUT`
       const def = par.defaultValue
       return def !== undefined && def !== null && def !== '' ? `@${par.name}=\${${i + 1}:${def}}` : `@${par.name}=\${${i + 1}}`
     })

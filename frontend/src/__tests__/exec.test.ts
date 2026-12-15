@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildExecParamSnippet, filterUnusedParams, findExecContext, toCreateOrAlterStatement } from '../helpers'
+import { buildExecParamSnippet, filterUnusedParams, findExecContext, outputParamDeclarations, toCreateOrAlterStatement } from '../helpers'
 import { demoStoreLikeSummary } from './schema'
 
 const summary = demoStoreLikeSummary()
@@ -32,8 +32,19 @@ describe('EXEC: parametri delle stored procedure', () => {
     expect(filterUnusedParams(params, ' ').length).toBe(3)
   })
 
-  it('snippet "tutti i parametri": IN con tab-stop e default, OUTPUT senza valore', () => {
-    expect(buildExecParamSnippet(proc.parameters!)).toBe('@id=${1}, @nome=${2}, @flag OUTPUT')
+  it('snippet "tutti i parametri": IN con tab-stop e default, OUTPUT come @flag = @flag OUTPUT', () => {
+    // il parametro OUTPUT si passa con una VARIABILE e l'intellisense la dichiara (additionalTextEdit)
+    expect(buildExecParamSnippet(proc.parameters!)).toBe('@id=${1}, @nome=${2}, @flag = @flag OUTPUT')
+  })
+
+  it('outputParamDeclarations dichiara i soli parametri OUTPUT con il tipo completo', () => {
+    expect(outputParamDeclarations(proc.parameters!)).toBe('DECLARE @flag bit;')
+    expect(
+      outputParamDeclarations([
+        { name: 'tot', dataType: 'decimal(15, 0)', mode: 'OUTPUT' },
+        { name: 'id', dataType: 'int', mode: 'IN' },
+      ]),
+    ).toBe('DECLARE @tot decimal(15, 0);')
   })
 
   it('snippet precompila i default noti', () => {
@@ -42,7 +53,7 @@ describe('EXEC: parametri delle stored procedure', () => {
       { name: 'caus', dataType: 'nvarchar', mode: 'IN', defaultValue: "N'IN'" },
       { name: 'flag', dataType: 'bit', mode: 'OUTPUT' },
     ]
-    expect(buildExecParamSnippet(withDef)).toBe("@id=${1:0}, @caus=${2:N'IN'}, @flag OUTPUT")
+    expect(buildExecParamSnippet(withDef)).toBe("@id=${1:0}, @caus=${2:N'IN'}, @flag = @flag OUTPUT")
   })
 
   it('scenario end-to-end del provider: testo prima del cursore', () => {

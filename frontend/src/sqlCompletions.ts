@@ -9,7 +9,7 @@ import { isLocalTableName } from './localTables'
 import { etichettaDrago } from './dragon'
 import { contestoParteData, costruisciFinestra, finestraDigitata, suggerimentiParteData } from './funzioniSql'
 import { TABELLE_LOGICHE, colonneTabelleLogiche, eUnTrigger } from './triggerTables'
-import { buildColumnContextSuggestions, buildGroupBySuggestions, buildExecParamSnippet, buildInsertValues, buildJoinConditionSuggestions, buildJoinSuggestions, buildQualifiedColumnSuggestions, buildSelectListSuggestions, buildSelfJoinSuggestions, buildStatementSnippets, columnForInsertSlot, columnInfoMarkdown, columnsByFragment, completionFilterText, completionSortText, extractStatementTableRefs, filterUnusedParams, findExecContext, findTableRefs, insertSlotIndexAt, insertTupleAt, insertTupleInnerRange, isInsideValuesTuple, parseInsertContext, qualified, rankSelectListForTyped, rankTablesForPosition, splitUserFunctions, sqlDefaultForType, sqlIdent, starFilterText, statementRangeAt, usageDetail, groupByAllText } from './helpers'
+import { buildColumnContextSuggestions, buildGroupBySuggestions, buildExecParamSnippet, outputParamDeclarations, buildInsertValues, buildJoinConditionSuggestions, buildJoinSuggestions, buildQualifiedColumnSuggestions, buildSelectListSuggestions, buildSelfJoinSuggestions, buildStatementSnippets, columnForInsertSlot, columnInfoMarkdown, columnsByFragment, completionFilterText, completionSortText, extractStatementTableRefs, filterUnusedParams, findExecContext, findTableRefs, insertSlotIndexAt, insertTupleAt, insertTupleInnerRange, isInsideValuesTuple, parseInsertContext, qualified, rankSelectListForTyped, rankTablesForPosition, splitUserFunctions, sqlDefaultForType, sqlIdent, starFilterText, statementRangeAt, usageDetail, groupByAllText } from './helpers'
 import { shouldSuggestSystemObjects, systemObjectsFor } from './systemObjects'
 import { TSQL_ALTER_SNIPPETS, TSQL_OPTION_HINTS, TSQL_OVER_CONTINUE, TSQL_OVER_FRAMES, TSQL_OVER_STARTS, TSQL_SET_OPTIONS, TSQL_SYSTEM_VARIABLES, TSQL_TABLE_HINTS, TSQL_TYPES, detectAlterTableContext, detectAlterTableDropContext, detectAlterTableTrigger, detectCreateIndexContext, detectCreateTableColumnContext, detectDeclareTypeContext, detectEnableDisableTriggerName, detectEnableDisableTriggerOn, detectObjectNameContext, detectOptionHintsContext, detectOverContext, detectSetContext, detectSystemVariableContext, detectTableHintsContext, detectVariableContext, dropColumnSnippet, extractDeclaredVariables, extractRoutineParameters, nomiTriggerDigitati, setOptionInsertText, setOptionLabel, systemVariablePrefixLen, tabellaDelTrigger, variablePrefixLen, vincoliCollegati } from './tsqlSnippets'
 import { extractCteTables, extractDerivedTables, extractLocalTables } from './localTables'
@@ -96,6 +96,32 @@ const SQL_FUNCTIONS = [
 function columnTypeText(dataType: string, isNullable: boolean, isIdentity = false): string {
   return [dataType, isNullable ? 'NULL' : '', isIdentity ? 'IDENTITY' : ''].filter(Boolean).join(' ')
 }
+/**
+ * Edit che inserisce le dichiarazioni (DECLARE @p tipo;) subito PRIMA della riga dell'EXEC in corso:
+ * il cursore sta DOPO EXEC/parametri, quindi le dichiarazioni si aggiungono con un additionalTextEdit
+ * all'inizio della riga (stessa indentazione).
+ */
+function editDichiarazioni(
+  model: monaco.editor.ITextModel,
+  textBefore: string,
+  execOffset: number,
+  dichiarazioni: string,
+): monaco.languages.TextEdit {
+  const pos = model.getPositionAt(execOffset)
+  const riga = model.getLineContent(pos.lineNumber)
+  const rientro = (riga.match(/^\s*/) ?? [''])[0]
+  const testo =
+    dichiarazioni
+      .split('\n')
+      .map(r => rientro + r)
+      .join('\n') + '\n'
+  void textBefore
+  return {
+    range: new monaco.Range(pos.lineNumber, 1, pos.lineNumber, 1),
+    text: testo,
+  }
+}
+
 /**
  * Suggerimenti per l'editor SQL. Funzione PURA rispetto a React: la usa il provider di
  * Monaco dentro SqlEditor e la eseguono i test (con un modello Monaco reale).
@@ -1113,23 +1139,37 @@ export function provideSqlCompletions({
                   if (available.length > 0) {
                     const atSign = prefix.endsWith('@')
                     if (word.word.length === 0 && available.length === execProc.parameters.length) {
+                                            const declTutti = outputParamDeclarations(execProc.parameters)
+                      const mExec = [...textBefore.matchAll(/\bEXEC(?:UTE)?\s+/gi)].pop()
                       push({
                         label: '— tutti i parametri —',
                         detail: `inserisce i ${execProc.parameters.length} parametri di ${execProc.name}`,
                         kind: monaco.languages.CompletionItemKind.Snippet,
                         insertText: buildExecParamSnippet(execProc.parameters),
                         insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+                        additionalTextEdits:
+                          declTutti && mExec ? [editDichiarazioni(model, textBefore, mExec.index, declTutti)] : undefined,
                         range,
                       })
                     }
                     for (const par of available) {
                       const isOut = par.mode === 'OUTPUT'
                       const defText = par.defaultValue ? ` · default ${par.defaultValue}` : ''
+                                            /** Parametro OUTPUT: variabile dichiarata (se non già presente nel testo) e passata con OUTPUT. */
+                      const mExecPar = [...textBefore.matchAll(/\bEXEC(?:UTE)?\s+/gi)].pop()
+                      const giaDichiarato = new RegExp('DECLARE\\s+@' + par.name + '\\b', 'i').test(textBefore)
+                      const declPar = isOut && !giaDichiarato ? outputParamDeclarations([par]) : ''
                       push({
                         label: `@${par.name}`,
                         detail: `${par.dataType}${isOut ? ' · OUTPUT' : ''}${defText} · ${execProc.schema}.${execProc.name}`,
                         kind: monaco.languages.CompletionItemKind.Variable,
-                        insertText: atSign ? `${par.name}${isOut ? ' OUTPUT' : ''}` : `@${par.name}${isOut ? ' OUTPUT' : ''}`,
+                        insertText: isOut
+                          ? (atSign ? `${par.name} = @${par.name} OUTPUT` : `@${par.name} = @${par.name} OUTPUT`)
+                          : atSign
+                            ? par.name
+                            : `@${par.name}`,
+                        additionalTextEdits:
+                          declPar && mExecPar ? [editDichiarazioni(model, textBefore, mExecPar.index, declPar)] : undefined,
                         range,
                         filterText: `@${par.name}`,
                       })
@@ -1417,11 +1457,13 @@ export function provideSqlCompletions({
 
             // Dopo EXEC: SOLO le stored procedure (chiamabili)
             if (isExecPosition) {
+              const mExecPos = [...textBefore.matchAll(/\bEXEC(?:UTE)?\s+/gi)].pop()
               for (const p of ordinaPerVicinanza(procedureDaProporre(st.summary.procedures, word.word), x => x.name)) {
                 const params = p.parameters ?? []
                 const suffix = params.length
-                  ? ' ' + params.map((par, i) => (par.mode === 'OUTPUT' ? `@${par.name} OUTPUT` : `@${par.name}=${'$'}{${i + 1}:${par.name}}`)).join(', ')
+                  ? ' ' + params.map((par, i) => (par.mode === 'OUTPUT' ? `@${par.name} = @${par.name} OUTPUT` : `@${par.name}=${'$'}{${i + 1}:${par.name}}`)).join(', ')
                   : ''
+                const declProc = outputParamDeclarations(params)
                 push({
                   label: `${p.schema}.${p.name}`,
                   detail: 'stored procedure',
@@ -1430,6 +1472,8 @@ export function provideSqlCompletions({
                   kind: monaco.languages.CompletionItemKind.Function,
                   insertText: qualified(p.schema, p.name) + suffix,
                   insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+                  additionalTextEdits:
+                    declProc && mExecPos ? [editDichiarazioni(model, textBefore, mExecPos.index, declProc)] : undefined,
                   range,
                   filterText: objectFilterText(word.word, p.name),
                 })
@@ -1650,15 +1694,18 @@ export function provideSqlCompletions({
               for (const p of ordinaPerVicinanza(procedureDaProporre(st.summary.procedures, word.word), x => x.name)) {
                 const params = p.parameters ?? []
                 const suffix = params.length
-                  ? ' ' + params.map((par, i) => (par.mode === 'OUTPUT' ? `@${par.name} OUTPUT` : `@${par.name}=${'$'}{${i + 1}:${par.name}}`)).join(', ')
+                  ? ' ' + params.map((par, i) => (par.mode === 'OUTPUT' ? `@${par.name} = @${par.name} OUTPUT` : `@${par.name}=${'$'}{${i + 1}:${par.name}}`)).join(', ')
                   : ''
+                const declProc = outputParamDeclarations(params)
+                const inizioStmt = ctx.statementStart
                 push({
                   label: `${p.schema}.${p.name}`,
                   detail: 'stored procedure (chiamata con EXEC)',
                   sortText: sortTextForScore(objectMatchScore(word.word, p.name)),
                   kind: monaco.languages.CompletionItemKind.Function,
-                  // a INIZIO STATEMENT un nome di procedura da solo non è T-SQL valido: serve EXEC
-                  insertText: (ctx.statementStart ? 'EXEC ' : '') + qualified(p.schema, p.name) + suffix,
+                  // a INIZIO STATEMENT un nome di procedura da solo non è T-SQL valido: serve EXEC.
+                  // Con parametri OUTPUT si antepongono le dichiarazioni: "DECLARE @p int; EXEC proc @p = @p OUTPUT".
+                  insertText: (declProc && inizioStmt ? declProc + '\n' : '') + (inizioStmt ? 'EXEC ' : '') + qualified(p.schema, p.name) + suffix,
                   insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
                   range,
                 })
