@@ -90,8 +90,18 @@ export function classifyContext({ prefix, stmtBefore }: ClassifyInput): Intellis
     // "ORDER BY a, b, ")
     return /(?:\bGROUP\s+BY|\bORDER\s+BY|\bWHERE\b|\bHAVING\b|\bON\b|\bSET\b)[^;]*$/i.test(before)
   })()
+  /**
+   * Siamo DENTRO un'espressione CASE (più CASE che END): THEN/ELSE qui sono parte del CASE, non
+   * l'inizio di uno statement — lì servono colonne/funzioni, non keyword di statement.
+   */
+  const contCase = [...stmtBefore.matchAll(/\b(CASE|END)\b/gi)].reduce(
+    (n, m) => n + (m[1].toUpperCase() === 'CASE' ? 1 : -1),
+    0,
+  ) > 0
   const isColumnContext =
     /(?:WHERE|ON|HAVING|AND|OR|SET|BY|GROUP|ORDER)\s*$/i.test(prefix) ||
+    // THEN/ELSE di un CASE: si sta scrivendo un'espressione → colonne/funzioni, non keyword di statement
+    (/\b(?:THEN|ELSE)\s*$/i.test(prefix) && contCase) ||
     /(?:=|<>|!=|<=|>=|<|>)\s*$/i.test(prefix) ||
     commaContinuation
   // Zona "select-list": il cursore è tra l'ULTIMO SELECT e il suo FROM. La flag vale
@@ -119,9 +129,11 @@ export function classifyContext({ prefix, stmtBefore }: ClassifyInput): Intellis
    * exec di una stored procedure").
    */
   const dopoBegin = /\bBEGIN(?!\s+(?:TRAN|TRANSACTION)\b)\s*$/i.test(prefix) || /\bBEGIN\s*\n\s*$/i.test(prefix)
-  const dopoThenElse = /\b(?:THEN|ELSE|BEGIN|END)\s*$/i.test(prefix) && /\n\s*$/i.test(prefix)
+  // ELSE/THEN di un IF (fuori da un CASE): si sta per scrivere uno statement → SOLO keyword di statement.
+  const dopoThenElse = /\b(?:THEN|ELSE)\s*$/i.test(prefix) && !contCase
+  const dopoFineBlocco = /\b(?:BEGIN|END)\s*$/i.test(prefix) && !contCase
   const statementStart =
-    /(?:^|;|\bGO\b|\n\s*\n)\s*$/i.test(prefix) || dopoBegin || dopoThenElse
+    /(?:^|;|\bGO\b|\n\s*\n)\s*$/i.test(prefix) || dopoBegin || dopoThenElse || dopoFineBlocco
 
   // ORDER BY: se l'ULTIMA clausola di column-list dello statement è "ORDER BY" e non
   // sono comparse clausole successive (WHERE/GROUP/HAVING/UNION/SET/FROM), il cursore
@@ -228,7 +240,16 @@ export function classifyContext({ prefix, stmtBefore }: ClassifyInput): Intellis
     allowed = ['keywords', 'tables', 'views']
   } else if (statementStart) {
     kind = 'statementStart'
-    allowed = ['snippets', 'tables', 'views', 'procedures', 'keywords']
+    /**
+     * Dopo BEGIN/THEN/ELSE/END (codice dentro un blocco) servono SOLO le keyword di statement
+     * (SELECT/INSERT/IF/BEGIN/END…): niente tabelle né procedure sciolte.
+     * "quando faccio un else di seguito mi propone della roba senza senso" (segnalazione utente).
+     * All'inizio vuoto del documento, dopo ";" o GO restano anche tabelle/viste/procedure.
+     */
+    const dopoControllo = /\b(?:BEGIN(?!\s+(?:TRAN|TRANSACTION)\b)|THEN|ELSE|END)\s*$/i.test(prefix)
+    allowed = dopoControllo
+      ? ['keywords', 'snippets']
+      : ['snippets', 'tables', 'views', 'procedures', 'keywords']
   } else {
     kind = 'generic'
     allowed = ['tables', 'views', 'procedures', 'keywords', 'columns']

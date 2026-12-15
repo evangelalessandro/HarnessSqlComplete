@@ -72,6 +72,7 @@ const VERIFY_DB_TAB = process.argv.includes('--verify-db-tab')
 const VERIFY_AW = process.argv.includes('--verify-aw')
 const VERIFY_ETICHETTA_IA = process.argv.includes('--verify-etichetta-ia')
 const VERIFY_NUOVA_TAB_RISULTATI = process.argv.includes('--verify-nuova-tab-risultati')
+const VERIFY_VERIFY_ELSE_INTELLISENSE = process.argv.includes('--verify-else-intellisense')
 const VERIFY_VERIFY_DURATA_E_PULIZIA = process.argv.includes('--verify-durata-e-pulizia')
 const VERIFY_VERIFY_PANNELLO_OGGETTI = process.argv.includes('--verify-pannello-oggetti')
 const VERIFY_VERIFY_SWITCHER_TAB = process.argv.includes('--verify-switcher-tab')
@@ -9792,6 +9793,11 @@ async function main() {
       return
     }
 
+    if (VERIFY_VERIFY_ELSE_INTELLISENSE) {
+      await verifyElseIntellisense(page)
+      return
+    }
+
     if (VERIFY_NUOVA_TAB_RISULTATI) {
       await verifyNuovaTabRisultati(page)
       return
@@ -14361,6 +14367,138 @@ async function verifyDurataEPulizia(page) {
   check('dopo la query lenta la durata è di nuovo presente', /Eseguita in\s+\d+/.test(t2))
 
   await page.screenshot('durata-e-pulizia')
+  const falliti = esiti.filter(e => !e).length
+  console.log(`\nesito: ${esiti.length - falliti}/${esiti.length} controlli superati`)
+  if (falliti > 0) throw new Error(`${falliti} controlli falliti`)
+}
+
+
+/**
+ * VERIFICA (--verify-else-intellisense): dopo ELSE di un IF il popup propone SOLO keyword di statement
+ * (niente tabelle né procedure sciolte).
+ *
+ * Segnalazione utente: "e l'intellisense riesci a migliorarlo? quando faccio un else di seguito mi propone
+ * della roba senza senso".
+ */
+/**
+ * VERIFICA (--verify-else-intellisense): dopo ELSE di un IF il popup propone SOLO keyword di statement
+ * (niente tabelle né procedure sciolte).
+ *
+ * Segnalazione utente: "e l'intellisense riesci a migliorarlo? quando faccio un else di seguito mi propone
+ * della roba senza senso".
+ */
+/**
+ * VERIFICA (--verify-else-intellisense): dopo ELSE di un IF il popup propone SOLO keyword di statement
+ * (niente tabelle né procedure sciolte).
+ *
+ * Segnalazione utente: "e l'intellisense riesci a migliorarlo? quando faccio un else di seguito mi propone
+ * della roba senza senso".
+ */
+async function verifyElseIntellisense(page) {
+  await page.waitFor(`document.querySelector('input')`, 10000)
+  await page.waitFor(
+    `[...document.querySelectorAll('[title="Clicca per connetterti con questa login"]')]
+       .some(e => (e.textContent || '').includes(${JSON.stringify(LOGIN_NAME)}))`,
+    20000,
+    'login salvata',
+  )
+  await page.clickWhere(
+    `[...document.querySelectorAll('[title="Clicca per connetterti con questa login"]')]
+       .find(e => (e.textContent || '').includes(${JSON.stringify(LOGIN_NAME)}))`,
+  )
+  await page.waitFor(`document.querySelector('.monaco-editor')`, 30000, 'editor pronto')
+  await page.waitFor(`document.body.textContent.includes('Schema:')`, 60000, 'schema caricato')
+  await sleep(2500)
+
+  if (SHOT_DB) {
+    await page.eval(`(() => {
+      const sel = document.querySelector('select');
+      if (!sel) return false;
+      const opt = [...sel.options].find(o => (o.textContent || '').trim() === ${JSON.stringify(SHOT_DB)});
+      if (!opt) return false;
+      sel.value = opt.value;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`)
+    await sleep(4000)
+  }
+
+  const esiti = []
+  const check = (nome, ok, extra = '') => {
+    esiti.push(ok)
+    console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${nome}${extra ? `  (${extra})` : ''}`)
+  }
+  const voci = async () =>
+    await page.eval(`[...document.querySelectorAll('.monaco-editor .suggest-widget .monaco-list-row')]
+      .map(r => (r.querySelector('.label-name') || r).textContent.trim())`)
+  const scriviEportaCursoreInFondo = async (sql) => {
+    await page.eval(`(async () => {
+      const m = (await import('/src/monacoSetup.ts')).default;
+      const eds = m.editor.getEditors();
+      const area = e => { const d = e.getDomNode().getBoundingClientRect(); return d.width * d.height };
+      const ed = [...eds].sort((a, b) => area(b) - area(a))[0];
+      ed.focus();
+      ed.setValue(${JSON.stringify('@@SQL@@')});
+      const model = ed.getModel();
+      ed.setPosition({ lineNumber: model.getLineCount(), column: model.getLineMaxColumn(model.getLineCount()) });
+      ed.focus();
+    })()`.replace('"@@SQL@@"', JSON.stringify(sql)))
+    await sleep(800)
+  }
+  const clicEditor = async () => {
+    const r = await page.eval(`(() => {
+      const d = document.querySelector('.monaco-editor').getBoundingClientRect();
+      return { x: d.left, y: d.top };
+    })()`)
+    await page.clickPoint(r.x + 160, r.y + 18)
+    await sleep(300)
+  }
+
+  // 1) ELSE di un IF: si digita "S" → solo keyword (SELECT/SET…), niente tabelle/procedure
+  await scriviEportaCursoreInFondo(`IF @x = 1
+BEGIN
+  PRINT 'a'
+END
+ELSE
+  `)
+  // NON si clicca (il clic sposterebbe il cursore): l'editor ha già il fuoco e il cursore in fondo
+  await page.typeText('S')
+  await sleep(1500)
+  const vElse = await voci()
+  console.log(`  dopo ELSE → ${JSON.stringify(vElse.slice(0, 8))}`)
+  const minuscole = vElse.map(v => v.toLowerCase())
+  check('dopo ELSE propone keyword di statement (SELECT)', minuscole.some(v => v.startsWith('select')))
+  check(
+    'dopo ELSE NON propone tabelle o procedure (dbo.…)',
+    vElse.length > 0 && !vElse.some(v => /^dbo\./i.test(v)),
+    vElse.slice(0, 4).join(', '),
+  )
+
+  // 2) ELSE di un CASE: è un'espressione → propone colonne/funzioni
+  await scriviEportaCursoreInFondo(`SELECT CASE WHEN 1 = 1 THEN 1 ELSE 2 END`)
+  await clicEditor()
+  await page.press('End', { code: 'End', vk: 35 })
+  await sleep(300)
+  await page.eval(`(async () => {
+    const m = (await import('/src/monacoSetup.ts')).default;
+    const eds = m.editor.getEditors();
+    const area = e => { const d = e.getDomNode().getBoundingClientRect(); return d.width * d.height };
+    const ed = [...eds].sort((a, b) => area(b) - area(a))[0];
+    const model = ed.getModel();
+    // cursore subito dopo "ELSE " (prima di "2")
+    const testo = model.getValue();
+    const off = testo.indexOf('ELSE ') + 5;
+    ed.setPosition(model.getPositionAt(off));
+    ed.focus();
+  })()`)
+  await sleep(300)
+  await page.typeText('X')
+  await sleep(1500)
+  const vCase = await voci()
+  console.log(`  dopo ELSE di un CASE → ${JSON.stringify(vCase.slice(0, 6))}`)
+  check('dopo ELSE di un CASE NON propone keyword di statement', !vCase.some(v => /^SELECT$/i.test(v)), vCase.slice(0, 4).join(', '))
+
+  await page.screenshot('else-intellisense')
   const falliti = esiti.filter(e => !e).length
   console.log(`\nesito: ${esiti.length - falliti}/${esiti.length} controlli superati`)
   if (falliti > 0) throw new Error(`${falliti} controlli falliti`)
