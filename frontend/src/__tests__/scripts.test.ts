@@ -98,12 +98,28 @@ describe('scriptMergeTable: genera MERGE upsert', () => {
 })
 
 describe('scriptExecProcedure: genera EXEC con parametri', () => {
-  it('emette EXEC con IN = e OUTPUT senza valore (sintassi reale)', () => {
+  it('emette EXEC con IN = e, per OUTPUT, dichiara la variabile e la passa', () => {
     const p = mkProc('dbo', 'zzz_test_proc', [
       { name: 'id', dataType: 'int' },
       { name: 'flag', dataType: 'bit', mode: 'OUTPUT' },
     ])
-    expect(scriptExecProcedure(p)).toBe('EXEC zzz_test_proc @id = , @flag OUTPUT;\n')
+    expect(scriptExecProcedure(p)).toBe('DECLARE @flag bit;\nEXEC zzz_test_proc @id = , @flag = @flag OUTPUT;\n')
+  })
+
+  it('dichiara ogni parametro OUTPUT con il tipo completo (nvarchar(50), decimal(15, 0))', () => {
+    const p: Parameters<typeof scriptExecProcedure>[0] = {
+      schema: 'dbo',
+      name: 'P',
+      createDate: null,
+      parameters: [
+        { name: 'tot', dataType: 'decimal(15, 0)', mode: 'OUTPUT' },
+        { name: 'nome', dataType: 'nvarchar(50)', mode: 'OUTPUT' },
+        { name: 'id', dataType: 'int', mode: 'IN', defaultValue: '0' },
+      ],
+    }
+    expect(scriptExecProcedure(p)).toBe(
+      'DECLARE @tot decimal(15, 0);\nDECLARE @nome nvarchar(50);\nEXEC P @tot = @tot OUTPUT, @nome = @nome OUTPUT, @id = 0;\n',
+    )
   })
 
   it('precompila i valori di default noti', () => {

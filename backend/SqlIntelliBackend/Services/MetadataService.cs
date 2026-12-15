@@ -296,7 +296,8 @@ public class MetadataService
         await using (var cmd = conn.CreateCommand())
         {
             cmd.CommandText = """
-                SELECT s.name, p.name, par.name, ty.name, par.is_output
+                SELECT s.name, p.name, par.name, ty.name, par.is_output,
+                       par.max_length, par.precision, par.scale
                 FROM sys.procedures p
                 INNER JOIN sys.schemas s ON p.schema_id = s.schema_id
                 INNER JOIN sys.parameters par ON par.object_id = p.object_id
@@ -309,7 +310,12 @@ public class MetadataService
                 var key = (r.GetString(0), r.GetString(1));
                 if (!procParams.TryGetValue(key, out var list))
                     procParams[key] = list = [];
-                list.Add(new ProcParamInfo(r.GetString(2).TrimStart('@'), r.GetString(3), r.GetBoolean(4) ? "OUTPUT" : "IN"));
+                // il tipo COMPLETO (con lunghezza/precisione) serve per dichiarare le variabili OUTPUT
+                // nello script di esecuzione: DECLARE @p NVARCHAR(50), @n DECIMAL(15, 0)…
+                list.Add(new ProcParamInfo(
+                    r.GetString(2).TrimStart('@'),
+                    FormatParamType(r.GetString(3), r.GetInt16(5), r.GetByte(6), r.GetByte(7)),
+                    r.GetBoolean(4) ? "OUTPUT" : "IN"));
             }
         }
         for (var i = 0; i < procs.Count; i++)
@@ -728,6 +734,37 @@ public class MetadataService
     /// <summary>
     /// Gestisce tipi con parentesi (nvarchar(50)), OUTPUT, commenti e virgole nei default (es. GETDATE()).
     /// </summary>
+    /// <summary>
+    /// Tipo di un parametro con la sua lunghezza/precisione, come si scriverebbe in un DECLARE:
+    /// nvarchar(50), varchar(max), decimal(15, 0), datetime2(7), int (senza specifiche).
+    /// </summary>
+    private static string FormatParamType(string typeName, short maxLength, byte precision, byte scale)
+    {
+        var t = typeName.ToLowerInvariant();
+        switch (t)
+        {
+            case "varchar":
+            case "char":
+            case "varbinary":
+            case "binary":
+                return maxLength == -1 ? $"{typeName}(max)" : $"{typeName}({maxLength})";
+            case "nvarchar":
+            case "nchar":
+                return maxLength == -1 ? $"{typeName}(max)" : $"{typeName}({maxLength / 2})";
+            case "decimal":
+            case "numeric":
+                return $"{typeName}({precision}, {scale})";
+            case "datetime2":
+            case "time":
+            case "datetimeoffset":
+                return $"{typeName}({scale})";
+            case "float":
+                return precision == 53 ? typeName : $"{typeName}({precision})";
+            default:
+                return typeName;
+        }
+    }
+
     internal static Dictionary<string, string> ExtractParameterDefaults(string definition)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

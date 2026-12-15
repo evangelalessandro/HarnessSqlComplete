@@ -1348,17 +1348,32 @@ export function scriptMergeTable(table: TableInfo): string {
   return righe.join('\n')
 }
 
-/** Script EXEC di una stored procedure: IN → @nome = valore (default se noto), OUTPUT → @nome OUTPUT. */
+/**
+ * Script EXEC di una stored procedure.
+ *  - IN → @nome = valore (default se noto);
+ *  - OUTPUT → si DICHIARA la variabile con il tipo del parametro e la si passa con OUTPUT:
+ *      DECLARE @totale DECIMAL(15, 0);
+ *      EXEC dbo.Proc @p = 0, @totale = @totale OUTPUT;
+ *    Prima usciva "@totale OUTPUT" senza variabile: SQL Server rispondeva "Must declare the scalar
+ *    variable @totale" (richiesta utente: "se ci sono dei parametri di output puoi dichiarare anche la
+ *    variabile e passargliela?").
+ */
 export function scriptExecProcedure(proc: ProcedureInfo): string {
   const params = proc.parameters ?? []
+  const dichiarazioni: string[] = []
   const args = params
     .map(p => {
-      if (p.mode === 'OUTPUT') return `@${p.name} OUTPUT`
+      if (p.mode === 'OUTPUT') {
+        const tipo = (p.dataType || 'sql_variant').trim()
+        dichiarazioni.push(`DECLARE @${p.name} ${tipo};`)
+        return `@${p.name} = @${p.name} OUTPUT`
+      }
       const def = p.defaultValue
       return `@${p.name} = ${def !== undefined && def !== null && def !== '' ? def : ''}`
     })
     .join(', ')
-  return `EXEC ${qualified(proc.schema, proc.name)} ${args};\n`
+  const testa = dichiarazioni.length > 0 ? dichiarazioni.join('\n') + '\n' : ''
+  return `${testa}EXEC ${qualified(proc.schema, proc.name)} ${args};\n`
 }
 
 /** Millisecondi rimanenti perché una durata minima sia rispettata (0 se già superata).

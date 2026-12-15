@@ -9,6 +9,7 @@ import type { DatabaseSummary } from '../types'
 import { resolveTokenAt } from '../helpers'
 import DataPreviewModal from './DataPreviewModal'
 import { registerPairHighlight } from '../sqlPairHighlight'
+import { registerSuggestAutoWidth } from '../suggestWidth'
 import { positionAt, runSqlDiagnostics } from '../sqlDiagnostics'
 import { computeBlockGuides } from '../sqlBlockGuides'
 import { computeFoldingRanges } from '../sqlFolding'
@@ -642,6 +643,7 @@ export default function SqlEditor({
     registerBlockGuides()
     registerFolding()
     disposablesRef.current.push(...registerPairHighlight(editor))
+        disposablesRef.current.push(...registerSuggestAutoWidth(editor))
     disposablesRef.current.push(
       registerSqlHover(() => ({
         summary: stateRef.current.summary,

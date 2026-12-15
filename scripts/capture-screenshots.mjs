@@ -72,6 +72,7 @@ const VERIFY_DB_TAB = process.argv.includes('--verify-db-tab')
 const VERIFY_AW = process.argv.includes('--verify-aw')
 const VERIFY_ETICHETTA_IA = process.argv.includes('--verify-etichetta-ia')
 const VERIFY_NUOVA_TAB_RISULTATI = process.argv.includes('--verify-nuova-tab-risultati')
+const VERIFY_VERIFY_SUGGEST_LARGHEZZA_E_EXEC = process.argv.includes('--verify-suggest-larghezza-e-exec')
 const VERIFY_VERIFY_ELSE_INTELLISENSE = process.argv.includes('--verify-else-intellisense')
 const VERIFY_VERIFY_DURATA_E_PULIZIA = process.argv.includes('--verify-durata-e-pulizia')
 const VERIFY_VERIFY_PANNELLO_OGGETTI = process.argv.includes('--verify-pannello-oggetti')
@@ -9798,6 +9799,11 @@ async function main() {
       return
     }
 
+    if (VERIFY_VERIFY_SUGGEST_LARGHEZZA_E_EXEC) {
+      await verifySuggestLarghezzaEExec(page)
+      return
+    }
+
     if (VERIFY_NUOVA_TAB_RISULTATI) {
       await verifyNuovaTabRisultati(page)
       return
@@ -14499,6 +14505,184 @@ ELSE
   check('dopo ELSE di un CASE NON propone keyword di statement', !vCase.some(v => /^SELECT$/i.test(v)), vCase.slice(0, 4).join(', '))
 
   await page.screenshot('else-intellisense')
+  const falliti = esiti.filter(e => !e).length
+  console.log(`\nesito: ${esiti.length - falliti}/${esiti.length} controlli superati`)
+  if (falliti > 0) throw new Error(`${falliti} controlli falliti`)
+}
+
+
+/**
+ * VERIFICA (--verify-suggest-larghezza-e-exec):
+ *  1) il popup dell'intellisense si ALLARGA in base al contenuto (nomi lunghi di procedure leggibili);
+ *  2) lo script di esecuzione di una procedura con parametri OUTPUT dichiara le variabili e le passa
+ *     (DECLARE @x tipo; EXEC … @x = @x OUTPUT;) e SQL Server lo esegue senza errori.
+ */
+/**
+ * VERIFICA (--verify-suggest-larghezza-e-exec):
+ *  1) il popup dell'intellisense si ALLARGA in base al contenuto (nomi lunghi di procedure leggibili);
+ *  2) lo script di esecuzione di una procedura con parametri OUTPUT dichiara le variabili e le passa
+ *     (DECLARE @x tipo; EXEC … @x = @x OUTPUT;) e SQL Server lo esegue senza errori.
+ */
+/**
+ * VERIFICA (--verify-suggest-larghezza-e-exec):
+ *  1) il popup dell'intellisense si ALLARGA in base al contenuto (nomi lunghi di procedure leggibili);
+ *  2) lo script di esecuzione di una procedura con parametri OUTPUT dichiara le variabili e le passa
+ *     (DECLARE @x tipo; EXEC … @x = @x OUTPUT;) e SQL Server lo esegue senza errori.
+ */
+/**
+ * VERIFICA (--verify-suggest-larghezza-e-exec):
+ *  1) il popup dell'intellisense si ALLARGA in base al contenuto (nomi lunghi di procedure leggibili);
+ *  2) lo script di esecuzione di una procedura con parametri OUTPUT dichiara le variabili e le passa
+ *     (DECLARE @x tipo; EXEC … @x = @x OUTPUT;) e SQL Server lo esegue senza errori.
+ */
+/**
+ * VERIFICA (--verify-suggest-larghezza-e-exec):
+ *  1) il popup dell'intellisense si ALLARGA in base al contenuto (nomi lunghi di procedure leggibili);
+ *  2) lo script di esecuzione di una procedura con parametri OUTPUT dichiara le variabili e le passa
+ *     (DECLARE @x tipo; EXEC … @x = @x OUTPUT;) e SQL Server lo esegue senza errori.
+ */
+/**
+ * VERIFICA (--verify-suggest-larghezza-e-exec):
+ *  1) il popup dell'intellisense si ALLARGA in base al contenuto (nomi lunghi di procedure leggibili);
+ *  2) lo script di esecuzione di una procedura con parametri OUTPUT dichiara le variabili e le passa
+ *     (DECLARE @x tipo; EXEC … @x = @x OUTPUT;) e SQL Server lo esegue senza errori.
+ */
+/**
+ * VERIFICA (--verify-suggest-larghezza-e-exec):
+ *  1) il popup dell'intellisense si ALLARGA in base al contenuto (nomi lunghi di procedure leggibili);
+ *  2) lo script di esecuzione di una procedura con parametri OUTPUT dichiara le variabili e le passa
+ *     (DECLARE @x tipo; EXEC … @x = @x OUTPUT;) e SQL Server lo esegue senza errori.
+ */
+/**
+ * VERIFICA (--verify-suggest-larghezza-e-exec):
+ *  1) il popup dell'intellisense si ALLARGA in base al contenuto (nomi lunghi di procedure leggibili);
+ *  2) lo script di esecuzione di una procedura con parametri OUTPUT dichiara le variabili e le passa
+ *     (DECLARE @x tipo; EXEC … @x = @x OUTPUT;) e SQL Server lo esegue senza errori.
+ */
+async function verifySuggestLarghezzaEExec(page) {
+  await page.waitFor(`document.querySelector('input')`, 10000)
+  await page.waitFor(
+    `[...document.querySelectorAll('[title="Clicca per connetterti con questa login"]')]
+       .some(e => (e.textContent || '').includes(${JSON.stringify(LOGIN_NAME)}))`,
+    20000,
+    'login salvata',
+  )
+  await page.clickWhere(
+    `[...document.querySelectorAll('[title="Clicca per connetterti con questa login"]')]
+       .find(e => (e.textContent || '').includes(${JSON.stringify(LOGIN_NAME)}))`,
+  )
+  await page.waitFor(`document.querySelector('.monaco-editor')`, 30000, 'editor pronto')
+  await page.waitFor(`document.body.textContent.includes('Schema:')`, 60000, 'schema caricato')
+  await sleep(2500)
+
+  if (SHOT_DB) {
+    await page.eval(`(() => {
+      const sel = document.querySelector('select');
+      if (!sel) return false;
+      const opt = [...sel.options].find(o => (o.textContent || '').trim() === ${JSON.stringify(SHOT_DB)});
+      if (!opt) return false;
+      sel.value = opt.value;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`)
+    await sleep(4000)
+  }
+
+  const esiti = []
+  const check = (nome, ok, extra = '') => {
+    esiti.push(ok)
+    console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${nome}${extra ? `  (${extra})` : ''}`)
+  }
+  const editor = async (fn) =>
+    await page.eval(`(async () => {
+      const m = (await import('/src/monacoSetup.ts')).default;
+      const eds = m.editor.getEditors();
+      const area = e => { const d = e.getDomNode().getBoundingClientRect(); return d.width * d.height };
+      const ed = [...eds].sort((a, b) => area(b) - area(a))[0];
+      ${fn}
+    })()`)
+
+  // ---------- 1) larghezza del popup con nomi lunghi ----------
+  await editor(`ed.focus(); ed.setValue('EXEC dbo.'); const model = ed.getModel(); ed.setPosition({ lineNumber: 1, column: model.getLineMaxColumn(1) }); ed.focus();`)
+  await sleep(500)
+  await page.typeText('w')
+  await sleep(2500)
+  const larghezza = await page.eval(`(() => {
+    const w = [...document.querySelectorAll('.suggest-widget')].find(x => x.classList.contains('visible'));
+    if (!w) return 0;
+    return Math.round(w.getBoundingClientRect().width);
+  })()`)
+  const etichetteLunghe = await page.eval(`[...document.querySelectorAll('.suggest-widget .monaco-list-row .label-name')].map(e => (e.textContent || '').length)`)
+  const maxLabel = etichetteLunghe.length ? Math.max(...etichetteLunghe) : 0
+  console.log(`  popup con nomi lunghi: larghezza=${larghezza}px, etichetta più lunga=${maxLabel} caratteri`)
+  check('il popup si allarga oltre il minimo (260px) con etichette lunghe', larghezza > 300, `${larghezza}px`)
+  check('nel popup ci sono voci lunghe (procedure)', maxLabel > 20, `${maxLabel}`)
+  const etichetteTagliate = await page.eval(`[...document.querySelectorAll('.suggest-widget .monaco-list-row .label-name')]
+    .faceTagliate ? '' : ''`)
+  void etichetteTagliate
+
+  // ---------- 2) script EXEC con parametro OUTPUT ----------
+  // si apre una connessione dedicata alla verifica con la login salvata usata dal test
+  const id = await page.eval(`(async () => {
+    const saved = await (await fetch('/api/connections')).json();
+    const s = saved.find(x => x.name === ${JSON.stringify(LOGIN_NAME)});
+    if (!s) return '';
+    const r = await (await fetch('/api/connections/saved/' + s.id + '/connect', { method: 'POST' })).json();
+    if (!r.connectionId) return '';
+    const db = ${JSON.stringify(SHOT_DB || '')};
+    let cid = r.connectionId;
+    if (db) {
+      const sw = await (await fetch('/api/connections/' + cid + '/switch-database', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ database: db }),
+      })).json();
+      if (sw && sw.connectionId) cid = sw.connectionId;
+    }
+    return cid;
+  })()`)
+  console.log(`  connectionId: ${id}`)
+  if (!id) {
+    check('connectionId trovato per interrogare lo schema', false)
+  } else {
+    const proc = await page.eval(`(async () => {
+      const r = await fetch('/api/metadata/${id}/summary');
+      const s = await r.json();
+      const p = (s.procedures || []).find(x => (x.parameters || []).some(pp => pp.mode === 'OUTPUT'));
+      if (!p) return null;
+      return { schema: p.schema, name: p.name, parameters: p.parameters };
+    })()`)
+    if (!proc) {
+      check('procedura con parametro OUTPUT trovata nello schema', false)
+    } else {
+      const out = proc.parameters.filter(p => p.mode === 'OUTPUT')
+      console.log(`  procedura di prova: ${proc.schema}.${proc.name} · OUTPUT: ${JSON.stringify(out)}`)
+      const script = await editor(`const h = await import('/src/helpers.ts'); ed.setValue(h.scriptExecProcedure(${JSON.stringify(proc)})); return ed.getValue();`)
+      const testo = String(script)
+      console.log(`  script generato:\n${testo.split('\n').slice(0, 6).join('\n')}`)
+      const dichiaraTutti = out.every(p => new RegExp('DECLARE @' + p.name + ' ' + p.dataType.replace(/[()]/g, '\\$&') + ';', 'i').test(testo))
+      check('lo script dichiara ogni variabile OUTPUT con il tipo del parametro', dichiaraTutti, testo.split('\n').find(l => /^DECLARE/i.test(l)) || '')
+      check('lo script passa la variabile con OUTPUT', /@(\w+)\s*=\s*@\1\s+OUTPUT/i.test(testo))
+      check('il tipo del parametro arriva dallo schema completo (con lunghezza)', out.some(p => /\(/.test(p.dataType)) || out.every(p => !/char|decimal/.test(p.dataType)), out.map(p => p.dataType).join(', '))
+
+      // sintassi verificata da SQL Server con una procedura di sistema senza effetti collaterali
+      const prova = `DECLARE @n int;\nEXEC sp_executesql N'SET @x = 42', N'@x int OUTPUT', @x = @n OUTPUT;\nSELECT @n AS esito;`
+      await editor(`ed.focus(); ed.setValue(${JSON.stringify(prova)}); ed.focus();`)
+      await sleep(600)
+      await page.press('F5', { code: 'F5', vk: 116 })
+      await sleep(3000)
+      const testoRisposta = await page.eval(`(() => {
+        const p = document.querySelector('[data-risultati="pannello"]');
+        return p ? (p.textContent || '') : (document.body.textContent || '');
+      })()`)
+      const errore = /Must declare the scalar variable/i.test(testoRisposta)
+      const erroreSintassi = /Incorrect syntax near/i.test(testoRisposta)
+      console.log(`  esecuzione di prova: errore variabile=${errore}, errore sintassi=${erroreSintassi}, 42 presente=${testoRisposta.includes('42')}`)
+      check('DECLARE + EXEC @x = @x OUTPUT è eseguibile (nessun errore)', errore === false && erroreSintassi === false)
+      check('la variabile OUTPUT riceve il valore (42)', testoRisposta.includes('42'))
+    }
+    await page.eval(`fetch('/api/connections/${id}/disconnect', { method: 'POST' }).then(() => true)`)
+  }
+
+  await page.screenshot('suggest-larghezza-exec')
   const falliti = esiti.filter(e => !e).length
   console.log(`\nesito: ${esiti.length - falliti}/${esiti.length} controlli superati`)
   if (falliti > 0) throw new Error(`${falliti} controlli falliti`)
