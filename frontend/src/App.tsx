@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, AppWindow, BookOpen, CornerDownRight, Database as DbIcon, FilePlus2, PanelLeft, PanelLeftOpen, Pin, Plus, RefreshCw, Search, StickyNote, Table2, TerminalSquare, Unplug, X } from 'lucide-react'
+import { AlertTriangle, AppWindow, BookOpen, CornerDownRight, Database as DbIcon, FilePlus2, PanelLeft, PanelLeftOpen, Pin, Plus, RotateCcw, RefreshCw, Search, StickyNote, Table2, TerminalSquare, Unplug, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import monaco from './monacoSetup'
 import { api } from './api'
@@ -2065,6 +2065,14 @@ export default function App() {
                 data-sidebar-modo="nascosta"
               >
                 <X className="h-3.5 w-3.5" />
+              </button>
+              <button
+                onClick={() => window.dispatchEvent(new Event('sql-intelli:ripristina-pannelli'))}
+                className="rounded p-1 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-sky-300"
+                title="Ripristina i pannelli Database e Oggetti (entrambi aperti e ancorati a sinistra)"
+                data-pannelli-ripristina=""
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
               </button>
             </div>
 

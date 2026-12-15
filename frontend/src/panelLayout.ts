@@ -131,3 +131,16 @@ export function normalizePanelState(raw: unknown): PanelState {
     objects: normalizePanelInfo(r.objects, DEFAULT_PANEL_STATE.objects),
   }
 }
+
+/**
+ * Altezza da usare per il pannello Database ancorato a sinistra: limitata in modo da lasciare almeno
+ * `minOggetti` px agli Oggetti (pannello + divider + barra "Pannelli").
+ *
+ * È la causa per cui "la lista oggetti si nascondeva e non tornava": con un `dockHeight` salvato più
+ * alto della sidebar il pannello Oggetti (flex-1, min-h-0) si schiacciava a 0.
+ */
+export function limitaAltezzaDb(dockHeight: number, sidebarHeight: number, minOggetti = 150): number {
+  const voluta = Number.isFinite(dockHeight) ? dockHeight : 60
+  if (!Number.isFinite(sidebarHeight) || sidebarHeight <= 0) return Math.max(60, voluta)
+  return Math.max(60, Math.min(voluta, Math.max(60, sidebarHeight - minOggetti)))
+}

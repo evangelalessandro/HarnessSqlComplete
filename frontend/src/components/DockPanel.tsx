@@ -216,7 +216,16 @@ export default function DockPanel({
   }
 
   return (
-    <div className={`flex min-h-0 flex-col ${dockClassName}`} style={dbHeight !== undefined ? { height: dbHeight } : undefined}>
+    <div className={`flex min-h-0 flex-col ${dockClassName}`} style={
+        dbHeight !== undefined
+          ? {
+              height: dbHeight,
+              // lascia sempre almeno ~150 px alla colonna sotto (pannello Oggetti + divider + barra):
+              // se l'altezza salvata è troppo grande, il pannello Oggetti non deve schiacciarsi a 0
+              maxHeight: 'calc(100% - 150px)',
+            }
+          : undefined
+      }>
       <div className="flex shrink-0 items-center gap-2 border-b border-zinc-800 bg-zinc-900/80 px-2 py-1">
         {icon}
         <span className={`text-[11px] font-semibold uppercase tracking-wide ${accent}`}>{title}</span>

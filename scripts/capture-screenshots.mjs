@@ -72,6 +72,7 @@ const VERIFY_DB_TAB = process.argv.includes('--verify-db-tab')
 const VERIFY_AW = process.argv.includes('--verify-aw')
 const VERIFY_ETICHETTA_IA = process.argv.includes('--verify-etichetta-ia')
 const VERIFY_NUOVA_TAB_RISULTATI = process.argv.includes('--verify-nuova-tab-risultati')
+const VERIFY_VERIFY_PANNELLO_OGGETTI = process.argv.includes('--verify-pannello-oggetti')
 const VERIFY_VERIFY_SWITCHER_TAB = process.argv.includes('--verify-switcher-tab')
 const VERIFY_VERIFY_HIGHLIGHT_COPPIA = process.argv.includes('--verify-highlight-coppia')
 const VERIFY_VERIFY_COLONNE_TMP_ACTIONS = process.argv.includes('--verify-colonne-tmp-actions')
@@ -9780,6 +9781,11 @@ async function main() {
       return
     }
 
+    if (VERIFY_VERIFY_PANNELLO_OGGETTI) {
+      await verifyPannelloOggetti(page)
+      return
+    }
+
     if (VERIFY_NUOVA_TAB_RISULTATI) {
       await verifyNuovaTabRisultati(page)
       return
@@ -14135,6 +14141,124 @@ async function verifySwitcherTab(page) {
   check('Ctrl+Alt+PagGiù (AltGr) funziona', visibileCtrlAlt === true && dopoCtrlAlt !== attivaPrima, `${dopoCtrlAlt}`)
 
   await page.screenshot('switcher-tab')
+  const falliti = esiti.filter(e => !e).length
+  console.log(`\nesito: ${esiti.length - falliti}/${esiti.length} controlli superati`)
+  if (falliti > 0) throw new Error(`${falliti} controlli falliti`)
+}
+
+
+/**
+ * VERIFICA (--verify-pannello-oggetti): la lista Oggetti non può "sparire".
+ *
+ * Segnalazione utente: "mi si è nascosta la lista oggetti e non riesco a farla ricomparire".
+ * Riproduzione: in localStorage il pannello Database ha dockHeight enorme (es. 5000) → il pannello
+ * Oggetti (flex-1, min-h-0) si schiaccia a 0 px e la lista sparisce.
+ */
+/**
+ * VERIFICA (--verify-pannello-oggetti): la lista Oggetti non può "sparire".
+ *
+ * Segnalazione utente: "mi si è nascosta la lista oggetti e non riesco a farla ricomparire".
+ * Riproduzione: in localStorage il pannello Database ha dockHeight enorme (es. 5000) → il pannello
+ * Oggetti (flex-1, min-h-0) si schiaccia a 0 px e la lista sparisce.
+ */
+/**
+ * VERIFICA (--verify-pannello-oggetti): la lista Oggetti non può "sparire".
+ *
+ * Segnalazione utente: "mi si è nascosta la lista oggetti e non riesco a farla ricomparire".
+ * Riproduzione: in localStorage il pannello Database ha dockHeight enorme (es. 5000) → il pannello
+ * Oggetti (flex-1, min-h-0) si schiaccia a 0 px e la lista sparisce.
+ */
+/**
+ * VERIFICA (--verify-pannello-oggetti): la lista Oggetti non può "sparire".
+ *
+ * Segnalazione utente: "mi si è nascosta la lista oggetti e non riesco a farla ricomparire".
+ * Riproduzione: in localStorage il pannello Database ha dockHeight enorme (es. 5000) → il pannello
+ * Oggetti (flex-1, min-h-0) si schiaccia a 0 px e la lista sparisce.
+ */
+/**
+ * VERIFICA (--verify-pannello-oggetti): la lista Oggetti non può "sparire".
+ *
+ * Segnalazione utente: "mi si è nascosta la lista oggetti e non riesco a farla ricomparire".
+ * Riproduzione: in localStorage il pannello Database ha dockHeight enorme (es. 5000) → il pannello
+ * Oggetti (flex-1, min-h-0) si schiaccia a 0 px e la lista sparisce.
+ */
+/**
+ * VERIFICA (--verify-pannello-oggetti): la lista Oggetti non può "sparire".
+ *
+ * Segnalazione utente: "mi si è nascosta la lista oggetti e non riesco a farla ricomparire".
+ * Riproduzione: in localStorage il pannello Database ha dockHeight enorme (es. 5000) → il pannello
+ * Oggetti (flex-1, min-h-0) si schiaccia a 0 px e la lista sparisce.
+ */
+async function verifyPannelloOggetti(page) {
+  await page.waitFor(`document.querySelector('input')`, 10000)
+  await page.waitFor(
+    `[...document.querySelectorAll('[title="Clicca per connetterti con questa login"]')]
+       .some(e => (e.textContent || '').includes(${JSON.stringify(LOGIN_NAME)}))`,
+    20000,
+    'login salvata',
+  )
+  await page.clickWhere(
+    `[...document.querySelectorAll('[title="Clicca per connetterti con questa login"]')]
+       .find(e => (e.textContent || '').includes(${JSON.stringify(LOGIN_NAME)}))`,
+  )
+  await page.waitFor(`document.querySelector('.monaco-editor')`, 30000, 'editor pronto')
+  await page.waitFor(`document.body.textContent.includes('Schema:')`, 60000, 'schema caricato')
+  await sleep(2500)
+
+  const esiti = []
+  const check = (nome, ok, extra = '') => {
+    esiti.push(ok)
+    console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${nome}${extra ? `  (${extra})` : ''}`)
+  }
+
+  /** Altezza del pannello Oggetti (quello con l'intestazione "Oggetti"). */
+  const altezzaOggetti = async () =>
+    await page.eval(`(() => {
+      const h = [...document.querySelectorAll('span')].find(s => (s.textContent || '').trim() === 'Oggetti');
+      if (!h) return -1;
+      // risale al contenitore del pannello (div con l'intestazione)
+      // il contenitore diretto dell'intestazione è la radice del DockPanel\n      // span → intestazione (div) → radice del DockPanel\n      let p = h; for (let i = 0; i < 2 && p; i++) p = p.parentElement;
+      return p ? Math.round(p.getBoundingClientRect().height) : -1;
+    })()`)
+
+  // stato "rotto": Database con un'altezza salvata enorme, Oggetti aperto
+  await page.eval(`(() => {
+    localStorage.setItem('sql-intelli:panels', JSON.stringify({
+      db: { open: true, floating: false, dockSide: 'left', x: 60, y: 60, width: 340, height: 340, dockHeight: 5000 },
+      objects: { open: true, floating: false, dockSide: 'left', x: 60, y: 280, width: 340, height: 420, dockHeight: 0 },
+    }));
+    return true;
+  })()`)
+  await page.send('Page.reload', { ignoreCache: false })
+  await sleep(4000)
+  await page.waitFor(`document.querySelector('input')`, 20000, 'login dopo il ricaricamento')
+  await page.clickWhere(
+    `[...document.querySelectorAll('[title="Clicca per connetterti con questa login"]')]
+       .find(e => (e.textContent || '').includes(${JSON.stringify(LOGIN_NAME)}))`,
+  )
+  await page.waitFor(`document.querySelector('.monaco-editor')`, 30000, 'editor dopo il ricaricamento')
+  await page.waitFor(`document.body.textContent.includes('Schema:')`, 60000, 'schema dopo il ricaricamento')
+  await sleep(5000)
+  console.log('  LOG sb: ' + JSON.stringify(page.consoleLogs('[sb]')))
+  const hDopo = await altezzaOggetti()
+  console.log(`  altezza del pannello Oggetti con dockHeight=5000: ${hDopo} px`)
+  check('il pannello Oggetti resta visibile (altezza >= 100)', hDopo >= 100, `${hDopo} px`)
+
+  // il pulsante di ripristino rimette tutto a posto
+  const ripristina = await page.eval(`document.querySelectorAll('[data-pannelli-ripristina]').length`)
+  check('il pulsante "Ripristina pannelli" è presente', ripristina > 0, `${ripristina}`)
+  if (ripristina > 0) {
+    await page.eval(`(() => {
+      document.querySelector('[data-pannelli-ripristina]').click();
+      return true;
+    })()`)
+    await sleep(1200)
+    const stato = await page.eval(`localStorage.getItem('sql-intelli:panels') || ''`)
+    console.log(`  stato dopo il ripristino: ${stato.slice(0, 120)}`)
+    check('dopo il ripristino i pannelli sono entrambi aperti e ancorati a sinistra', /"open":true/.test(stato) && /"dockSide":"left"/.test(stato))
+  }
+
+  await page.screenshot('pannello-oggetti')
   const falliti = esiti.filter(e => !e).length
   console.log(`\nesito: ${esiti.length - falliti}/${esiti.length} controlli superati`)
   if (falliti > 0) throw new Error(`${falliti} controlli falliti`)

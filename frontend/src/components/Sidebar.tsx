@@ -63,7 +63,7 @@ import { useDebounce } from '../hooks/useDebounce'
 import { Badge, Spinner } from './ui'
 import DockPanel from './DockPanel'
 import type { PanelPosition } from './DockPanel'
-import { DEFAULT_PANEL_STATE, dockSideFromDrop, normalizePanelState, resolveRightDock } from '../panelLayout'
+import { DEFAULT_PANEL_STATE, dockSideFromDrop, limitaAltezzaDb, normalizePanelState, resolveRightDock } from '../panelLayout'
 import type { PanelSize, PanelState } from '../panelLayout'
 import { ColumnHoverCard, TableHoverCard } from './HoverCards'
 import type { HoverRect, HoverTarget } from './HoverCards'
@@ -237,6 +237,17 @@ export default function Sidebar({
     }
     return DEFAULT_PANEL_STATE
   })
+  /**
+   * Evento dal pulsante "Ripristina pannelli" (App): si torna al layout iniziale — Database e Oggetti
+   * aperti e ancorati a sinistra, altezze di default. Serve quando un pannello è stato chiuso, spostato
+   * o ridimensionato fino a farlo sembrare scomparso.
+   */
+  useEffect(() => {
+    const ripristina = () => persistPanelsRef.current(JSON.parse(JSON.stringify(DEFAULT_PANEL_STATE)))
+    window.addEventListener('sql-intelli:ripristina-pannelli', ripristina)
+    return () => window.removeEventListener('sql-intelli:ripristina-pannelli', ripristina)
+  }, [])
+
   const persistPanels = (next: PanelState) => {
     setPanels(next)
     try {
@@ -245,6 +256,9 @@ export default function Sidebar({
       /* ignora */
     }
   }
+  /** Riferimento stabile (il listener si registra una volta sola). */
+  const persistPanelsRef = useRef(persistPanels)
+  persistPanelsRef.current = persistPanels
 
   // Pannello attualmente agganciato a destra (al massimo uno)
   const rightPanelId: 'db' | 'objects' | null =
@@ -262,6 +276,25 @@ export default function Sidebar({
   // Trascinamento del divider tra Database e Oggetti (regola l'altezza del pannello DB)
   const sidebarRef = useRef<HTMLDivElement | null>(null)
   const dragDivider = useRef(false)
+  /**
+   * Altezza reale della sidebar (misurata): serve a LIMITARE l'altezza del pannello Database.
+   * Se l'altezza salvata (dockHeight) è maggiore della sidebar, il pannello Oggetti resta a 0 px e la
+   * lista oggetti sembra scomparsa (segnalazione utente: "mi si è nascosta la lista oggetti e non riesco
+   * a farla ricomparire").
+   */
+  const [altezzaSidebar, setAltezzaSidebar] = useState(0)
+  useEffect(() => {
+    const el = sidebarRef.current
+    if (!el) return
+    const misura = () => setAltezzaSidebar(el.getBoundingClientRect().height)
+    misura()
+    const ro = new ResizeObserver(misura)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  /** Altezza della sidebar da lasciare agli Oggetti (pannello + divider + barra "Pannelli"). */
+  const ALTEZZA_MIN_OGGETTI = 150
+  const altezzaDbLimitata = limitaAltezzaDb(panels.db.dockHeight, altezzaSidebar, ALTEZZA_MIN_OGGETTI)
   const onDividerMouseDown = (e: React.MouseEvent) => {
     e.preventDefault()
     dragDivider.current = true
@@ -1362,7 +1395,7 @@ export default function Sidebar({
           onToggleFloat={floatDb}
           accent="text-sky-300"
           dockClassName="shrink-0"
-          dbHeight={panels.db.dockHeight}
+          dbHeight={altezzaDbLimitata}
           onScroll={clearCloseTimerAndHover}
         >
           {dbListContent()}
@@ -1399,8 +1432,8 @@ export default function Sidebar({
         </DockPanel>
       )}
 
-      {/* Barra per riaprire i pannelli chiusi */}
-      {(!panels.db.open || !panels.objects.open) && (
+      {/* Barra per riaprire i pannelli chiusi (+ ripristino di tutto) */}
+      {(!panels.db.open || !panels.objects.open || panels.db.dockSide === 'right' || panels.objects.dockSide === 'right' || panels.db.floating || panels.objects.floating) && (
         <div className="flex shrink-0 items-center gap-1 border-t border-zinc-800 bg-zinc-900/80 px-2 py-1">
           <span className="text-[10px] uppercase tracking-wide text-zinc-600">Pannelli:</span>
           {!panels.db.open && (
@@ -1419,6 +1452,14 @@ export default function Sidebar({
               + Oggetti
             </button>
           )}
+          <button
+            onClick={() => persistPanels(JSON.parse(JSON.stringify(DEFAULT_PANEL_STATE)))}
+            className="ml-auto rounded px-2 py-0.5 text-[11px] text-zinc-500 hover:bg-zinc-800 hover:text-sky-300"
+            title="Riporta Database e Oggetti al layout iniziale (entrambi ancorati a sinistra, aperti)"
+            data-pannelli-ripristina=""
+          >
+            ↺ Ripristina pannelli
+          </button>
         </div>
       )}
 
