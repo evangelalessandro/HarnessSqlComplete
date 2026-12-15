@@ -72,6 +72,7 @@ const VERIFY_DB_TAB = process.argv.includes('--verify-db-tab')
 const VERIFY_AW = process.argv.includes('--verify-aw')
 const VERIFY_ETICHETTA_IA = process.argv.includes('--verify-etichetta-ia')
 const VERIFY_NUOVA_TAB_RISULTATI = process.argv.includes('--verify-nuova-tab-risultati')
+const VERIFY_VERIFY_UDS_EXEC = process.argv.includes('--verify-uds-exec')
 const VERIFY_VERIFY_EXEC_OUTPUT_INTELLISENSE = process.argv.includes('--verify-exec-output-intellisense')
 const VERIFY_VERIFY_SUGGEST_LARGHEZZA_E_EXEC = process.argv.includes('--verify-suggest-larghezza-e-exec')
 const VERIFY_VERIFY_ELSE_INTELLISENSE = process.argv.includes('--verify-else-intellisense')
@@ -9810,6 +9811,11 @@ async function main() {
       return
     }
 
+    if (VERIFY_VERIFY_UDS_EXEC) {
+      await verifyUdsExec(page)
+      return
+    }
+
     if (VERIFY_NUOVA_TAB_RISULTATI) {
       await verifyNuovaTabRisultati(page)
       return
@@ -14823,6 +14829,113 @@ async function verifyExecOutputIntellisense(page) {
     if (cid) await fetch('/api/connections/' + cid + '/disconnect', { method: 'POST' });
   })()`)
   await page.screenshot('exec-output-intellisense')
+  const falliti = esiti.filter(e => !e).length
+  console.log(`\nesito: ${esiti.length - falliti}/${esiti.length} controlli superati`)
+  if (falliti > 0) throw new Error(`${falliti} controlli falliti`)
+}
+
+
+/**
+ * VERIFICA (--verify-uds-exec): scegliendo dall'intellisense la procedura ws_CUSTOM_…_UDS (parametri
+ * @USER nvarchar(50), @ORDER nvarchar(50), @SU decimal(15, 0) OUTPUT) il testo inserito deve contenere
+ * il DECLARE di @SU.
+ *
+ * Segnalazione utente: "if I try ws_CUSTOM_Handheld_KittingPicking_UDS arrive exec … @SU OUTPUT but the
+ * parameter @su is not declared".
+ */
+/**
+ * VERIFICA (--verify-uds-exec): scegliendo dall'intellisense la procedura ws_CUSTOM_…_UDS (parametri
+ * @USER nvarchar(50), @ORDER nvarchar(50), @SU decimal(15, 0) OUTPUT) il testo inserito deve contenere
+ * il DECLARE di @SU.
+ *
+ * Segnalazione utente: "if I try ws_CUSTOM_Handheld_KittingPicking_UDS arrive exec … @SU OUTPUT but the
+ * parameter @su is not declared".
+ */
+/**
+ * VERIFICA (--verify-uds-exec): scegliendo dall'intellisense la procedura ws_CUSTOM_…_UDS (parametri
+ * @USER nvarchar(50), @ORDER nvarchar(50), @SU decimal(15, 0) OUTPUT) il testo inserito deve contenere
+ * il DECLARE di @SU.
+ *
+ * Segnalazione utente: "if I try ws_CUSTOM_Handheld_KittingPicking_UDS arrive exec … @SU OUTPUT but the
+ * parameter @su is not declared".
+ */
+async function verifyUdsExec(page) {
+  await page.waitFor(`document.querySelector('input')`, 10000)
+  await page.waitFor(
+    `[...document.querySelectorAll('[title="Clicca per connetterti con questa login"]')]
+       .some(e => (e.textContent || '').includes(${JSON.stringify(LOGIN_NAME)}))`,
+    20000,
+    'login salvata',
+  )
+  await page.clickWhere(
+    `[...document.querySelectorAll('[title="Clicca per connetterti con questa login"]')]
+       .find(e => (e.textContent || '').includes(${JSON.stringify(LOGIN_NAME)}))`,
+  )
+  await page.waitFor(`document.querySelector('.monaco-editor')`, 30000, 'editor pronto')
+  await page.waitFor(`document.body.textContent.includes('Schema:')`, 60000, 'schema caricato')
+  await sleep(2500)
+  if (SHOT_DB) {
+    await page.eval(`(() => {
+      const sel = document.querySelector('select');
+      if (!sel) return false;
+      const opt = [...sel.options].find(o => (o.textContent || '').trim() === ${JSON.stringify(SHOT_DB)});
+      if (!opt) return false;
+      sel.value = opt.value;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`)
+    await sleep(4000)
+  }
+
+  const esiti = []
+  const check = (nome, ok, extra = '') => {
+    esiti.push(ok)
+    console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${nome}${extra ? `  (${extra})` : ''}`)
+  }
+  const editor = async (fn) =>
+    await page.eval(`(async () => {
+      const m = (await import('/src/monacoSetup.ts')).default;
+      const eds = m.editor.getEditors();
+      const area = e => { const d = e.getDomNode().getBoundingClientRect(); return d.width * d.height };
+      const ed = [...eds].sort((a, b) => area(b) - area(a))[0];
+      ${fn}
+    })()`)
+
+  const nome = 'ws_CUSTOM_Handheld_KittingPicking_UDS'
+  /**
+   * Si scrive il testo (prefisso + nome) e si forza l'apertura del popup con triggerSuggest: così si
+   * evita che, avendo già digitato il nome completo, il popup si chiuda prima della scelta.
+   */
+  const prova = async (prefisso, etichetta) => {
+    await editor(`ed.focus(); ed.setValue(${JSON.stringify('@@SQL@@')});
+      const model = ed.getModel();
+      ed.setPosition({ lineNumber: model.getLineCount(), column: model.getLineMaxColumn(model.getLineCount()) });
+      ed.focus();`.replace('"@@SQL@@"', JSON.stringify(prefisso + nome)))
+    await sleep(500)
+    await editor(`ed.trigger('verifica', 'editor.action.triggerSuggest', {});`)
+    await sleep(2200)
+    const voci = await page.eval(`(() => {
+      const righe = [...document.querySelectorAll('.suggest-widget .monaco-list-row')];
+      const testi = righe.map(x => (x.textContent || '').trim());
+      const r = righe.find(x => (x.textContent || '').includes(${JSON.stringify(nome)}));
+      if (!r) return { trovate: righe.length, scelta: false, testi: testi.slice(0, 4) };
+      r.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      r.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+      r.click();
+      return { trovate: righe.length, scelta: true, testi: testi.slice(0, 4) };
+    })()`)
+    await sleep(1500)
+    const testo = await editor(`return ed.getValue()`)
+    console.log(`  [${etichetta}] voci=${voci.trovate} scelta=${voci.scelta} righe=${JSON.stringify(voci.testi)}\n${testo}`)
+    check(`[${etichetta}] DECLARE di @SU presente`, new RegExp('DECLARE\\s+@SU\\s+decimal', 'i').test(testo), (testo.match(/DECLARE[^\n]*/i) ?? [''])[0])
+    check(`[${etichetta}] @SU passato con @SU = @SU OUTPUT`, /@SU\s*=\s*@SU\s+OUTPUT/i.test(testo))
+  }
+
+  await prova('EXEC ', 'dopo EXEC')
+  await prova('EXEC dbo.', 'dopo EXEC dbo.')
+  await prova('', 'a inizio statement')
+
+  await page.screenshot('uds-exec')
   const falliti = esiti.filter(e => !e).length
   console.log(`\nesito: ${esiti.length - falliti}/${esiti.length} controlli superati`)
   if (falliti > 0) throw new Error(`${falliti} controlli falliti`)

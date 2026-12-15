@@ -1136,8 +1136,17 @@ export function provideSqlCompletions({
                 )
                 if (execProc?.parameters && execProc.parameters.length > 0) {
                   const available = filterUnusedParams(execProc.parameters, afterProc)
-                  if (available.length > 0) {
-                    const atSign = prefix.endsWith('@')
+                  /**
+                   * I parametri si propongono solo quando si sta scrivendo un PARAMETRO (dopo "EXEC proc "
+                   * con parola vuota, oppure "@…"): se la parola in corso è ancora il NOME della procedura
+                   * (es. "EXEC ws_CUSTOM_…_UDS" appena finito di digitare) si deve proporre la procedura
+                   * con i suoi parametri e il DECLARE delle variabili OUTPUT — non la lista dei parametri,
+                   * che sostituirebbe il nome e lascerebbe il popup vuoto (segnalazione utente: "@SU non
+                   * dichiarato").
+                   */
+                  const atSign = prefix.endsWith('@') || /^@/.test(word.word)
+                  const staScrivendoParametro = word.word.length === 0 || atSign
+                  if (available.length > 0 && staScrivendoParametro) {
                     if (word.word.length === 0 && available.length === execProc.parameters.length) {
                                             const declTutti = outputParamDeclarations(execProc.parameters)
                       const mExec = [...textBefore.matchAll(/\bEXEC(?:UTE)?\s+/gi)].pop()
@@ -1696,8 +1705,23 @@ export function provideSqlCompletions({
                 const suffix = params.length
                   ? ' ' + params.map((par, i) => (par.mode === 'OUTPUT' ? `@${par.name} = @${par.name} OUTPUT` : `@${par.name}=${'$'}{${i + 1}:${par.name}}`)).join(', ')
                   : ''
-                const declProc = outputParamDeclarations(params)
+                /**
+                 * Dichiarazioni per i parametri OUTPUT (tipo completo), saltando quelle già presenti:
+                 *  - se il nome procedura è scritto dopo "EXEC" (es. "EXEC dbo.ws_…") si aggiungono con un
+                 *    additionalTextEdit PRIMA della riga dell'EXEC (il cursore è dopo il nome);
+                 *  - a inizio statement (l'intellisense propone anche "EXEC") si antepongono allo snippet.
+                 */
+                const declTutte = outputParamDeclarations(params)
+                const declProc = declTutte
+                  .split('\n')
+                  .filter(riga => {
+                    const n = /@([A-Za-z_][A-Za-z0-9_]*)/.exec(riga)?.[1]
+                    return n ? !new RegExp('DECLARE\\s+@' + n + '\\b', 'i').test(textBefore) : false
+                  })
+                  .join('\n')
                 const inizioStmt = ctx.statementStart
+                const mExecStmt = [...stmtBefore.matchAll(/\bEXEC(?:UTE)?\s+/gi)].pop()
+                const execOffset = mExecStmt ? cursorOffset - stmtBefore.length + mExecStmt.index : undefined
                 push({
                   label: `${p.schema}.${p.name}`,
                   detail: 'stored procedure (chiamata con EXEC)',
@@ -1705,8 +1729,16 @@ export function provideSqlCompletions({
                   kind: monaco.languages.CompletionItemKind.Function,
                   // a INIZIO STATEMENT un nome di procedura da solo non è T-SQL valido: serve EXEC.
                   // Con parametri OUTPUT si antepongono le dichiarazioni: "DECLARE @p int; EXEC proc @p = @p OUTPUT".
-                  insertText: (declProc && inizioStmt ? declProc + '\n' : '') + (inizioStmt ? 'EXEC ' : '') + qualified(p.schema, p.name) + suffix,
+                  insertText:
+                    (declProc && inizioStmt ? declProc + '\n' : '') +
+                    (inizioStmt ? 'EXEC ' : '') +
+                    qualified(p.schema, p.name) +
+                    suffix,
                   insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+                  additionalTextEdits:
+                    !inizioStmt && declProc && execOffset !== undefined
+                      ? [editDichiarazioni(model, textBefore, execOffset, declProc)]
+                      : undefined,
                   range,
                 })
               }
